@@ -273,10 +273,10 @@ public class MessagingService extends NotificationListenerService {
     }
 
     @Nullable
-    private static Notification.Action getReplyAction( Notification notification ) {
+    private Notification.Action getReplyAction( Notification notification ) {
         if ( notification.actions != null ) {
             for ( Notification.Action action: notification.actions ) {
-                if ( action.title == null || !action.title.toString().toLowerCase().contains( "返信" ) ) {
+                if ( action.title == null || !action.title.toString().toLowerCase().contains( getString( R.string.action_reply_title ) ) ) {
                     continue;
                 }
 
