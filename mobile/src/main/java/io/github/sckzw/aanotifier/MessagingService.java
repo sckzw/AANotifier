@@ -111,9 +111,9 @@ public class MessagingService extends NotificationListenerService {
     @Override
     public void onNotificationPosted( StatusBarNotification sbn ) {
         super.onNotificationPosted( sbn );
+        Log.d( TAG, "onNotificationPosted: " + sbn.getKey() );
 
         String packageName = sbn.getPackageName();
-        Log.d( TAG, "onNotificationPosted: " + packageName );
 
         if ( packageName.equals( AANOTIFIER_PACKAGE_NAME ) ) {
             return;
@@ -246,7 +246,16 @@ public class MessagingService extends NotificationListenerService {
         NotificationCompat.MessagingStyle messagingStyle = new NotificationCompat.MessagingStyle( appPerson );
         messagingStyle.setConversationTitle( title );
         messagingStyle.setGroupConversation( true );
-        messagingStyle.addMessage( text, timeStamp, appPerson );
+
+        NotificationCompat.MessagingStyle originalStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification( notification );
+        if ( originalStyle != null && !originalStyle.getMessages().isEmpty() ) {
+            for ( NotificationCompat.MessagingStyle.Message message: originalStyle.getMessages() ) {
+                messagingStyle.addMessage( message.getText(), message.getTimestamp(), message.getPerson() );
+            }
+        }
+        else {
+            messagingStyle.addMessage( text, timeStamp, appPerson );
+        }
 
         NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder( appContext, AANOTIFIER_PACKAGE_NAME )
                 .setCategory( NotificationCompat.CATEGORY_MESSAGE )
