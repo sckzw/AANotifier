@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +20,7 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
 import androidx.car.app.connection.CarConnection;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
@@ -30,6 +32,9 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Observer;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.preference.PreferenceManager;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MessagingService extends NotificationListenerService {
     public static final String INTENT_ACTION_SET_PREF = "io.github.sckzw.aanotifier.INTENT_ACTION_SET_PREF";
@@ -56,6 +61,8 @@ public class MessagingService extends NotificationListenerService {
     private boolean mMediaSessionNotification;
     private boolean mOngoingNotification;
     private boolean mSpuriousNotification;
+
+    private static final Map< String, Notification.Action > mReplyActions = new ConcurrentHashMap<>();
 
     @Override
     public void onCreate() {
@@ -149,13 +156,20 @@ public class MessagingService extends NotificationListenerService {
         sendNotification( sbn );
     }
 
+    @Override
+    public void onNotificationRemoved( StatusBarNotification sbn ) {
+        super.onNotificationRemoved( sbn );
+        mReplyActions.remove( sbn.getKey() );
+    }
+
     private void sendNotification( StatusBarNotification sbn ) {
         Context appContext = getApplicationContext();
         Notification notification = sbn.getNotification();
         Bundle extras = notification.extras;
         long timeStamp = sbn.getPostTime();
+        final String key = sbn.getKey();
         CharSequence charSequence;
-        mConversationId++;
+        mConversationId = 0;
 
         if ( ActivityCompat.checkSelfPermission( this, android.Manifest.permission.POST_NOTIFICATIONS ) != PackageManager.PERMISSION_GRANTED ) {
             return;
@@ -193,18 +207,20 @@ public class MessagingService extends NotificationListenerService {
                 mConversationId,
                 new Intent( appContext, MessageReadReceiver.class )
                         .setAction( INTENT_ACTION_READ_MESSAGE )
+                        .setData( Uri.parse( Uri.encode( key ) ) )
                         .putExtra( CONVERSATION_ID, mConversationId )
                         .addFlags( Intent.FLAG_INCLUDE_STOPPED_PACKAGES ),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE );
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE );
 
         PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
                 appContext,
                 mConversationId,
                 new Intent( appContext, MessageReplyReceiver.class )
                         .setAction( INTENT_ACTION_REPLY_MESSAGE )
+                        .setData( Uri.parse( Uri.encode( key ) ) )
                         .putExtra( CONVERSATION_ID, mConversationId )
                         .addFlags( Intent.FLAG_INCLUDE_STOPPED_PACKAGES ),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE );
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE );
 
         RemoteInput remoteInput = new RemoteInput.Builder( EXTRA_VOICE_REPLY ).build();
 
@@ -221,7 +237,7 @@ public class MessagingService extends NotificationListenerService {
 
         Person.Builder personBuilder = new Person.Builder()
                 .setName( appName )
-                .setKey( sbn.getKey() );
+                .setKey( key );
 
         Icon notificationIcon;
         if ( ( notificationIcon = notification.getLargeIcon() ) != null ) {
@@ -245,10 +261,14 @@ public class MessagingService extends NotificationListenerService {
                 .addInvisibleAction( replyAction )
                 .addInvisibleAction( readAction );
 
-        mNotificationManager.notify( sbn.getKey(), mConversationId, notificationBuilder.build() );
+        Notification.Action originalReplyAction = getReplyAction( notification );
+        if ( originalReplyAction != null ) {
+            mReplyActions.put( key, originalReplyAction );
+        }
+
+        mNotificationManager.notify( key, mConversationId, notificationBuilder.build() );
 
         if ( !mSpuriousNotification ) {
-            final String key = sbn.getKey();
             final int conversationId = mConversationId;
             new Handler().postDelayed( new Runnable() {
                 @Override
@@ -257,6 +277,30 @@ public class MessagingService extends NotificationListenerService {
                 }
             }, 1000 );
         }
+    }
+
+    @Nullable
+    private static Notification.Action getReplyAction( Notification notification ) {
+        if ( notification.actions != null ) {
+            for ( Notification.Action action: notification.actions ) {
+                if ( action.title == null || !action.title.toString().toLowerCase().contains( "返信" ) ) {
+                    continue;
+                }
+
+                android.app.RemoteInput[] inputs = action.getRemoteInputs();
+                if ( inputs == null ) {
+                    continue;
+                }
+
+                for ( android.app.RemoteInput input: inputs ) {
+                    if ( input.getAllowFreeFormInput() ) {
+                        return action;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     private String getApplicationName( String packageName ) {
@@ -270,6 +314,29 @@ public class MessagingService extends NotificationListenerService {
         }
 
         return (String)( ai != null ? pm.getApplicationLabel( ai ) : "" );
+    }
+
+    public static void replyMessage( Context context, String key, String message ) {
+        Notification.Action action = mReplyActions.remove( key );
+        if ( action == null ) {
+            return;
+        }
+
+        Bundle results = new Bundle();
+        for ( android.app.RemoteInput input: action.getRemoteInputs() ) {
+            if ( input.getAllowFreeFormInput() ) {
+                results.putCharSequence( input.getResultKey(), message );
+            }
+        }
+
+        Intent intent = new Intent();
+        android.app.RemoteInput.addResultsToIntent( action.getRemoteInputs(), intent, results );
+
+        try {
+            action.actionIntent.send( context, 0, intent );
+        }
+        catch ( PendingIntent.CanceledException ignored ) {
+        }
     }
 
     private class PreferenceBroadcastReceiver extends BroadcastReceiver {
