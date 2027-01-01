@@ -1,13 +1,12 @@
 package io.github.sckzw.aanotifier;
 
+import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
-
-import androidx.core.app.RemoteInput;
 
 public class MessageReplyReceiver extends BroadcastReceiver {
     private static final String TAG = MessageReplyReceiver.class.getSimpleName();
@@ -35,7 +34,7 @@ public class MessageReplyReceiver extends BroadcastReceiver {
 
         String key = data.getPath();
 
-        Log.d( TAG, "Replay key: " + key );
+        Log.d( TAG, "Notification key of replay action: " + key );
         MessagingService.replyMessage( context, key, message.toString() );
     }
 }

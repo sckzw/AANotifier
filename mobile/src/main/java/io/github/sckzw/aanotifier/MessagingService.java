@@ -40,13 +40,12 @@ public class MessagingService extends NotificationListenerService {
     public static final String INTENT_ACTION_SET_PREF = "io.github.sckzw.aanotifier.INTENT_ACTION_SET_PREF";
     public static final String INTENT_ACTION_READ_MESSAGE = "io.github.sckzw.aanotifier.INTENT_ACTION_READ_MESSAGE";
     public static final String INTENT_ACTION_REPLY_MESSAGE = "io.github.sckzw.aanotifier.INTENT_ACTION_REPLY_MESSAGE";
-    public static final String CONVERSATION_ID = "conversation_id";
     public static final String EXTRA_VOICE_REPLY = "extra_voice_reply";
 
     private static final String AANOTIFIER_PACKAGE_NAME = "io.github.sckzw.aanotifier";
     private static final String TAG = MessagingService.class.getSimpleName();
 
-    private int mConversationId = 0;
+    private static final Map< String, Notification.Action > mReplyActions = new ConcurrentHashMap<>();
 
     private PreferenceBroadcastReceiver mPreferenceBroadcastReceiver;
     private NotificationManagerCompat mNotificationManager;
@@ -61,8 +60,6 @@ public class MessagingService extends NotificationListenerService {
     private boolean mMediaSessionNotification;
     private boolean mOngoingNotification;
     private boolean mSpuriousNotification;
-
-    private static final Map< String, Notification.Action > mReplyActions = new ConcurrentHashMap<>();
 
     @Override
     public void onCreate() {
@@ -169,7 +166,6 @@ public class MessagingService extends NotificationListenerService {
         long timeStamp = sbn.getPostTime();
         final String key = sbn.getKey();
         CharSequence charSequence;
-        mConversationId = 0;
 
         if ( ActivityCompat.checkSelfPermission( this, android.Manifest.permission.POST_NOTIFICATIONS ) != PackageManager.PERMISSION_GRANTED ) {
             return;
@@ -204,21 +200,19 @@ public class MessagingService extends NotificationListenerService {
 
         PendingIntent readPendingIntent = PendingIntent.getBroadcast(
                 appContext,
-                mConversationId,
+                0,
                 new Intent( appContext, MessageReadReceiver.class )
                         .setAction( INTENT_ACTION_READ_MESSAGE )
                         .setData( Uri.parse( Uri.encode( key ) ) )
-                        .putExtra( CONVERSATION_ID, mConversationId )
                         .addFlags( Intent.FLAG_INCLUDE_STOPPED_PACKAGES ),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE );
 
         PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
                 appContext,
-                mConversationId,
+                0,
                 new Intent( appContext, MessageReplyReceiver.class )
                         .setAction( INTENT_ACTION_REPLY_MESSAGE )
                         .setData( Uri.parse( Uri.encode( key ) ) )
-                        .putExtra( CONVERSATION_ID, mConversationId )
                         .addFlags( Intent.FLAG_INCLUDE_STOPPED_PACKAGES ),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE );
 
@@ -266,14 +260,13 @@ public class MessagingService extends NotificationListenerService {
             mReplyActions.put( key, originalReplyAction );
         }
 
-        mNotificationManager.notify( key, mConversationId, notificationBuilder.build() );
+        mNotificationManager.notify( key, 0, notificationBuilder.build() );
 
         if ( !mSpuriousNotification ) {
-            final int conversationId = mConversationId;
             new Handler().postDelayed( new Runnable() {
                 @Override
                 public void run() {
-                    mNotificationManager.cancel( key, conversationId );
+                    mNotificationManager.cancel( key, 0 );
                 }
             }, 1000 );
         }
